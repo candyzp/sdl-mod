@@ -1,5 +1,6 @@
 local license = ... or {}
 if type(license) ~= 'table' then license = {} end
+if license.Closet == nil then license.Closet = true end
 
 local FORCE_REFRESH = false
 local REPO_OWNER = 'candyzp'
