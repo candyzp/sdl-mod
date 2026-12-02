@@ -62,65 +62,8 @@ jobs:
           if workflows.exists():
               shutil.rmtree(workflows)
           workflows.mkdir(parents=True, exist_ok=True)
-          (workflows / 'bedwars-checks.yml').write_text('''name: BedWars checks
-
-on:
-  push:
-    branches: [bedwars-aether]
-  pull_request:
-    branches: [bedwars-aether]
-  workflow_dispatch:
-  schedule:
-    - cron: '17 * * * *'
-      timezone: America/New_York
-
-permissions:
-  contents: read
-
-jobs:
-  luau-syntax:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Luau compiler
-        run: |
-          curl -fsSL https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip -o /tmp/luau.zip
-          unzip -q /tmp/luau.zip -d /tmp/luau
-          chmod +x /tmp/luau/luau-compile
-      - name: Check Luau syntax
-        shell: bash
-        run: |
-          set -uo pipefail
-          failures=0
-          while IFS= read -r file; do
-            if ! /tmp/luau/luau-compile "$file" >/dev/null 2>/tmp/luau.err; then
-              failures=$((failures + 1))
-              echo "=== $file ==="
-              cat /tmp/luau.err
-            fi
-          done < <(find . -type f -name '*.lua' -not -path './.git/*' -not -path './guis/liquidglass/*')
-          echo "failures=$failures"
-          test "$failures" -eq 0
-
-  backend-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-''', encoding='utf-8')
-
+          check_yaml = "name: BedWars checks\n\non:\n  push:\n    branches: [bedwars-aether]\n  pull_request:\n    branches: [bedwars-aether]\n  workflow_dispatch:\n  schedule:\n    - cron: '17 * * * *'\n      timezone: America/New_York\n\npermissions:\n  contents: read\n\njobs:\n  luau-syntax:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v4\n      - name: Install Luau compiler\n        run: |\n          curl -fsSL https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip -o /tmp/luau.zip\n          unzip -q /tmp/luau.zip -d /tmp/luau\n          chmod +x /tmp/luau/luau-compile\n      - name: Check Luau syntax\n        shell: bash\n        run: |\n          set -uo pipefail\n          failures=0\n          while IFS= read -r file; do\n            if ! /tmp/luau/luau-compile \"$file\" >/dev/null 2>/tmp/luau.err; then\n              failures=$((failures + 1))\n              echo \"=== $file ===\"\n              cat /tmp/luau.err\n            fi\n          done < <(find . -type f -name '*.lua' -not -path './.git/*' -not -path './guis/liquidglass/*')\n          echo \"failures=$failures\"\n          test \"$failures\" -eq 0\n\n  backend-tests:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    defaults:\n      run:\n        working-directory: backend\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n          cache: npm\n          cache-dependency-path: backend/package-lock.json\n      - run: npm ci\n      - run: npm run check\n      - run: npm test"
+          (workflows / 'bedwars-checks.yml').write_text(check_yaml, encoding='utf-8')
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
