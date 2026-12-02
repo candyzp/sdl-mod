@@ -154,70 +154,12 @@ local function closeLoadingScreen()
 	_G.UraniumCloseLoadingScreen = nil
 	_G.UraniumSetLoadingStatus = nil
 	if typeof(screen) == 'Instance' then
-		local tweenService = game:GetService('TweenService')
-		local fade = TweenInfo.new(0.25)
-		for _, object in screen:GetDescendants() do
-			if object:IsA('ImageLabel') then
-				pcall(function()
-					tweenService:Create(object, fade, {ImageTransparency = 1}):Play()
-				end)
-			elseif object:IsA('Frame') then
-				pcall(function()
-					tweenService:Create(object, fade, {BackgroundTransparency = 1}):Play()
-				end)
-			end
-		end
-		task.delay(0.3, function()
-			if screen then
-				screen:Destroy()
-			end
-		end)
+		pcall(function() screen:Destroy() end)
 	end
 end
 
-local skipLoading = license.Closet == true
-	or (exists('aetherv2/profiles/disableloading.txt') and readfile('aetherv2/profiles/disableloading.txt') == 'true')
-
-if not skipLoading then
-	local parent = loadingParent()
-	if parent then
-		local old = parent:FindFirstChild('UraniumLoading')
-		if old then old:Destroy() end
-		local screen = Instance.new('ScreenGui')
-		screen.Name = 'UraniumLoading'
-		screen.IgnoreGuiInset = true
-		screen.ResetOnSpawn = false
-		screen.DisplayOrder = 2147483647
-		screen.Parent = parent
-
-		local scrim = Instance.new('Frame')
-		scrim.Name = 'Scrim'
-		scrim.Size = UDim2.fromScale(1, 1)
-		scrim.BackgroundColor3 = Color3.fromRGB(5, 7, 11)
-		scrim.BackgroundTransparency = 0.18
-		scrim.BorderSizePixel = 0
-		scrim.Parent = screen
-
-		local logo = Instance.new('TextLabel')
-		logo.Name = 'Logo'
-		logo.AnchorPoint = Vector2.new(0.5, 0.5)
-		logo.Position = UDim2.fromScale(0.5, 0.5)
-		logo.Size = UDim2.fromOffset(300, 70)
-		logo.BackgroundTransparency = 1
-		logo.Text = 'URANIUM'
-		logo.TextColor3 = Color3.fromRGB(255, 255, 255)
-		logo.TextSize = 36
-		logo.FontFace = Font.fromEnum(Enum.Font.GothamBold)
-		logo.TextTransparency = 1
-		logo.Parent = scrim
-		game:GetService('TweenService'):Create(logo, TweenInfo.new(0.4), {TextTransparency = 0}):Play()
-
-		_G.UraniumLoadingScreen = screen
-		_G.UraniumCloseLoadingScreen = closeLoadingScreen
-		_G.UraniumSetLoadingStatus = function() end
-		task.wait()
-	end
-end
+-- Startup splash intentionally disabled: load directly into the interface.
+closeLoadingScreen()
 
 -- Trae la ultima GUI solo si cambio (max 1 chequeo cada 10 min para cargar rapido)
 pcall(function()

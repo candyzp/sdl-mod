@@ -8785,15 +8785,20 @@ function mainapi:CreateOnline()
 	local divider = Instance.new('Frame')
 	divider.Size, divider.Position = UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 38)
 	divider.BorderSizePixel, divider.BackgroundColor3, divider.BackgroundTransparency, divider.Parent = 0, color.Light(uipallet.Main, 0.15), 0.5, window
-	local avatar = Instance.new('TextLabel')
+	local avatar = Instance.new('ImageLabel')
 	avatar.Size, avatar.Position = UDim2.fromOffset(52, 52), UDim2.fromOffset(78, 52)
 	avatar.BackgroundColor3, avatar.BorderSizePixel = color.Light(uipallet.Main, 0.05), 0
-	avatar.Text = 'U'
-	avatar.TextColor3 = uipallet.Text
-	avatar.TextSize = 26
-	avatar.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	avatar.Image = ''
+	avatar.ScaleType = Enum.ScaleType.Crop
 	avatar.Parent = window
 	addCorner(avatar, UDim.new(1, 0))
+	local avatarFallback = Instance.new('TextLabel')
+	avatarFallback.Size = UDim2.fromScale(1, 1)
+	avatarFallback.BackgroundTransparency = 1
+	avatarFallback.Text, avatarFallback.TextColor3 = 'U', uipallet.Text
+	avatarFallback.TextSize = 26
+	avatarFallback.FontFace = Font.fromEnum(Enum.Font.GothamBold)
+	avatarFallback.Parent = avatar
 	local welcome = Instance.new('TextLabel')
 	welcome.Size, welcome.Position = UDim2.new(1, -16, 0, 24), UDim2.fromOffset(8, 116)
 	welcome.BackgroundTransparency, welcome.Text = 1, 'Welcome to Uranium'
@@ -8863,7 +8868,7 @@ function mainapi:CreateOnline()
 		local players = cloneref(game:GetService('Players'))
 		local player = players.LocalPlayer
 		local ok, image = pcall(players.GetUserThumbnailAsync, players, player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-		if ok and avatar.Parent then avatar.Image = image end
+		if ok and avatar.Parent then avatar.Image = image; avatarFallback.Visible = false end
 		while window.Parent do
 			if window.Visible then
 				refreshIdentityRows()

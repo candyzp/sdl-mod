@@ -1242,15 +1242,29 @@ run(function()
 		error('BedWars Knit never became available - the game has not finished loading')
 	end
 
-	if canDebug and not debug.getupvalue(Knit.Start, 1) then
+	local function readKnitStartUpvalue()
+		if not (debug and type(debug.getupvalue) == 'function' and type(Knit.Start) == 'function') then
+			return nil
+		end
+		local ok, value = pcall(debug.getupvalue, Knit.Start, 1)
+		return ok and value or nil
+	end
+	if canDebug and not readKnitStartUpvalue() then
 		local upvalueDeadline = tick() + 15
-		repeat task.wait() until debug.getupvalue(Knit.Start, 1) or tick() > upvalueDeadline
-		if not debug.getupvalue(Knit.Start, 1) then
-			
-			
+		repeat task.wait() until readKnitStartUpvalue() or tick() > upvalueDeadline
+		if not readKnitStartUpvalue() then
 			warn('[Uranium] debug.getupvalue is unavailable here - modules that need it are disabled')
 			canDebug = false
 		end
+	end
+
+	local function safeGetUpvalue(fn, index, fallback)
+		if not (canDebug and debug and type(debug.getupvalue) == 'function' and type(fn) == 'function') then
+			return fallback
+		end
+		local ok, value = pcall(debug.getupvalue, fn, index)
+		if ok and value ~= nil then return value end
+		return fallback
 	end
 
 	local Flamework = require(replicatedStorage['rbxts_include']['node_modules']['@flamework'].core.out).Flamework
@@ -1268,19 +1282,19 @@ run(function()
 		AppController = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['game-core'].out.client.controllers['app-controller']).AppController,
 		BedBreakEffectMeta = require(replicatedStorage.TS.locker['bed-break-effect']['bed-break-effect-meta']).BedBreakEffectMeta,
 		BedwarsKitMeta = require(replicatedStorage.TS.games.bedwars.kit['bedwars-kit-meta']).BedwarsKitMeta,
-		BedwarsKitSkin = canDebug and debug.getupvalue(require(replicatedStorage.TS.games.bedwars['kit-skin']['bedwars-kit-skin-meta']).getKitSkinMetadata, 1) or {},
-		BlockBreaker = Knit.Controllers.BlockBreakController.blockBreaker,
+		BedwarsKitSkin = safeGetUpvalue(require(replicatedStorage.TS.games.bedwars['kit-skin']['bedwars-kit-skin-meta']).getKitSkinMetadata, 1, {}),
+		BlockBreaker = Knit.Controllers.BlockBreakController and Knit.Controllers.BlockBreakController.blockBreaker or nil,
 		BlockController = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['block-engine'].out).BlockEngine,
 		BlockEngine = require(lplr.PlayerScripts.TS.lib['block-engine']['client-block-engine']).ClientBlockEngine,
 		BlockPlacer = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['block-engine'].out.client.placement['block-placer']).BlockPlacer,
 		BlockSelector = require(replicatedStorage.rbxts_include.node_modules['@easy-games']['block-engine'].out.client.select['block-selector']).BlockSelector,
-		BowConstantsTable = canDebug and debug.getupvalue(Knit.Controllers.ProjectileController.enableBeam, 8) or {RelX = 0, RelY = 0, RelZ = 0},
+		BowConstantsTable = safeGetUpvalue(Knit.Controllers.ProjectileController and Knit.Controllers.ProjectileController.enableBeam, 8, {RelX = 0, RelY = 0, RelZ = 0}),
 		ClickHold = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['game-core'].out.client.ui.lib.util['click-hold']).ClickHold,
 		Client = Client,
 		ClientConstructor = require(replicatedStorage['rbxts_include']['node_modules']['@rbxts'].net.out.client),
 		ClientDamageBlock = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['block-engine'].out.shared.remotes).BlockEngineRemotes.Client,
 		CombatConstant = require(replicatedStorage.TS.combat['combat-constant']).CombatConstant,
-		DamageIndicator = Knit.Controllers.DamageIndicatorController.spawnDamageIndicator,
+		DamageIndicator = Knit.Controllers.DamageIndicatorController and Knit.Controllers.DamageIndicatorController.spawnDamageIndicator or nil,
 		DefaultKillEffect = require(lplr.PlayerScripts.TS.controllers.global.locker['kill-effect'].effects['default-kill-effect']),
 		EnchantMeta = require(replicatedStorage.TS.enchant['enchant-meta']).EnchantMeta,
 		EmoteType = require(replicatedStorage.TS.locker.emote['emote-type']).EmoteType,
@@ -1372,7 +1386,7 @@ run(function()
 		SoundList = require(replicatedStorage.TS.sound['game-sound']).GameSound,
 		SoundManager = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['game-core'].out).SoundManager,
 		Store = require(lplr.PlayerScripts.TS.ui.store).ClientStore,
-		TeamUpgradeMeta = canDebug and debug.getupvalue(require(replicatedStorage.TS.games.bedwars['team-upgrade']['team-upgrade-meta']).getTeamUpgradeMetaForQueue, 7) or {},
+		TeamUpgradeMeta = safeGetUpvalue(require(replicatedStorage.TS.games.bedwars['team-upgrade']['team-upgrade-meta']).getTeamUpgradeMetaForQueue, 7, {}),
 		UILayers = require(replicatedStorage['rbxts_include']['node_modules']['@easy-games']['game-core'].out).UILayers,
 		VisualizerUtils = require(lplr.PlayerScripts.TS.lib.visualizer['visualizer-utils']).VisualizerUtils,
 		WeldTable = require(replicatedStorage.TS.util['weld-util']).WeldUtil,
@@ -1490,41 +1504,64 @@ run(function()
 		bedwars.ProjectileLaunchHook:Destroy()
 	end)
 
+	local noopRemote = function() end
 	local function getproto(...)
+		if not (debug and type(debug.getproto) == 'function') then return noopRemote end
 		local success, res = pcall(debug.getproto, ...)
-		return success and res or function() end
+		return success and type(res) == 'function' and res or noopRemote
 	end
+	local function controllerMethod(controllerName, methodName)
+		local controllers = Knit and Knit.Controllers
+		local controller = controllers and controllers[controllerName]
+		return controller and controller[methodName] or nil
+	end
+	local function controllerFunction(controllerName, methodName)
+		if not canDebug then return noopRemote end
+		return controllerMethod(controllerName, methodName) or noopRemote
+	end
+	local function controllerProto(controllerName, methodName, index)
+		if not canDebug then return noopRemote end
+		return getproto(controllerMethod(controllerName, methodName), index)
+	end
+	local inventoryEquipItem
+	local reportPlayer
+	pcall(function()
+		inventoryEquipItem = require(replicatedStorage.TS.entity.entities['inventory-entity']).InventoryEntity.equipItem
+	end)
+	pcall(function()
+		reportPlayer = require(lplr.PlayerScripts.TS.controllers.global.report['report-controller']).default.reportPlayer
+	end)
 	local remoteNames = {
-		AfkStatus = canDebug and getproto(Knit.Controllers.AfkController.KnitStart, 1) or function() end,
-		AttackEntity = canDebug and Knit.Controllers.SwordController.sendServerRequest or function() end,
-		BeePickup = canDebug and Knit.Controllers.BeeNetController.trigger or function() end,
-		CannonAim = canDebug and getproto(Knit.Controllers.CannonController.startAiming, 5) or function() end,
-		CannonLaunch = canDebug and Knit.Controllers.CannonHandController.launchSelf or function() end,
-		ConsumeBattery = canDebug and getproto(Knit.Controllers.BatteryController.onKitLocalActivated, 1) or function() end,
-		ConsumeItem = canDebug and getproto(Knit.Controllers.ConsumeController.onEnable, 1) or function() end,
-		ConsumeSoul = canDebug and Knit.Controllers.GrimReaperController.consumeSoul or function() end,
-		ConsumeTreeOrb = canDebug and getproto(Knit.Controllers.EldertreeController.createTreeOrbInteraction, 1) or function() end,
-		DepositPinata = canDebug and getproto(getproto(Knit.Controllers.PiggyBankController.KnitStart, 2), 5) or function() end,
-		DragonBreath = canDebug and getproto(Knit.Controllers.VoidDragonController.onKitLocalActivated, 5) or function() end,
-		DragonEndFly = canDebug and getproto(Knit.Controllers.VoidDragonController.flapWings, 1) or function() end,
-		DragonFly = canDebug and Knit.Controllers.VoidDragonController.flapWings or function() end,
-		DropItem = canDebug and Knit.Controllers.ItemDropController.dropItemInHand or function() end,
-		EquipItem = canDebug and getproto(require(replicatedStorage.TS.entity.entities['inventory-entity']).InventoryEntity.equipItem, 4) or function() end,
-		FireProjectile = canDebug and debug.getupvalue(Knit.Controllers.ProjectileController.launchProjectileWithValues, 2) or function() end,
-		GroundHit = canDebug and Knit.Controllers.FallDamageController.KnitStart or function() end,
-		GuitarHeal = canDebug and Knit.Controllers.GuitarController.performHeal or function() end,
-		HannahKill = canDebug and getproto(Knit.Controllers.HannahController.registerExecuteInteractions, 1) or function() end,
-		HarvestCrop = canDebug and getproto(getproto(Knit.Controllers.CropController.KnitStart, 4), 1) or function() end,
-		KaliyahPunch = canDebug and getproto(Knit.Controllers.DragonSlayerController.onKitLocalActivated, 1) or function() end,
-		MageSelect = canDebug and getproto(Knit.Controllers.MageController.registerTomeInteraction, 1) or function() end,
-		MinerDig = canDebug and getproto(Knit.Controllers.MinerController.setupMinerPrompts, 1) or function() end,
-		PickupItem = canDebug and Knit.Controllers.ItemDropController.checkForPickup or function() end,
-		PickupMetal = canDebug and getproto(Knit.Controllers.HiddenMetalController.onKitLocalActivated, 4) or function() end,
-		ReportPlayer = canDebug and require(lplr.PlayerScripts.TS.controllers.global.report['report-controller']).default.reportPlayer or function() end,
-		ResetCharacter = canDebug and getproto(Knit.Controllers.ResetController.createBindable, 1) or function() end,
-		SpawnRaven = canDebug and getproto(Knit.Controllers.RavenController.KnitStart, 1) or function() end,
-		SummonerClawAttack = canDebug and Knit.Controllers.SummonerClawHandController.attack or function() end,
-		WarlockTarget = canDebug and getproto(Knit.Controllers.WarlockStaffController.KnitStart, 2) or function() end
+		AfkStatus = controllerProto('AfkController', 'KnitStart', 1),
+		AttackEntity = controllerFunction('SwordController', 'sendServerRequest'),
+		BeePickup = controllerFunction('BeeNetController', 'trigger'),
+		CannonAim = controllerProto('CannonController', 'startAiming', 5),
+		CannonLaunch = controllerFunction('CannonHandController', 'launchSelf'),
+		ConsumeBattery = controllerProto('BatteryController', 'onKitLocalActivated', 1),
+		ConsumeItem = controllerProto('ConsumeController', 'onEnable', 1),
+		ConsumeSoul = controllerFunction('GrimReaperController', 'consumeSoul'),
+		ConsumeTreeOrb = controllerProto('EldertreeController', 'createTreeOrbInteraction', 1),
+		DepositPinata = getproto(getproto(controllerMethod('PiggyBankController', 'KnitStart'), 2), 5),
+		DragonBreath = controllerProto('VoidDragonController', 'onKitLocalActivated', 5),
+		DragonEndFly = controllerProto('VoidDragonController', 'flapWings', 1),
+		DragonFly = controllerFunction('VoidDragonController', 'flapWings'),
+		DropItem = controllerFunction('ItemDropController', 'dropItemInHand'),
+		EquipItem = canDebug and getproto(inventoryEquipItem, 4) or noopRemote,
+		FireProjectile = safeGetUpvalue(controllerMethod('ProjectileController', 'launchProjectileWithValues'), 2, noopRemote),
+		GroundHit = controllerFunction('FallDamageController', 'KnitStart'),
+		GuitarHeal = controllerFunction('GuitarController', 'performHeal'),
+		HannahKill = controllerProto('HannahController', 'registerExecuteInteractions', 1),
+		HarvestCrop = getproto(getproto(controllerMethod('CropController', 'KnitStart'), 4), 1),
+		KaliyahPunch = controllerProto('DragonSlayerController', 'onKitLocalActivated', 1),
+		MageSelect = controllerProto('MageController', 'registerTomeInteraction', 1),
+		MinerDig = controllerProto('MinerController', 'setupMinerPrompts', 1),
+		PickupItem = controllerFunction('ItemDropController', 'checkForPickup'),
+		PickupMetal = controllerProto('HiddenMetalController', 'onKitLocalActivated', 4),
+		ReportPlayer = canDebug and reportPlayer or noopRemote,
+		ResetCharacter = controllerProto('ResetController', 'createBindable', 1),
+		SpawnRaven = controllerProto('RavenController', 'KnitStart', 1),
+		SummonerClawAttack = controllerFunction('SummonerClawHandController', 'attack'),
+		WarlockTarget = controllerProto('WarlockStaffController', 'KnitStart', 2)
 	}
 
 	local packages = httpService:JSONDecode(downloadFile('aetherv2/profiles/packages.json'))
@@ -29967,7 +30004,7 @@ return Runtime
 
 end
     local patched, patchResult = xpcall(function()
-        return patchAetherRuntime(AetherMatchRuntime, context)
+        return patchAetherRuntime(AetherMatchRuntime, AetherRuntimeContext)
     end, debug and debug.traceback or tostring)
     if not patched then warn('[Uranium] AutoWin/JIK integration patch failed: '..tostring(patchResult)) end
 

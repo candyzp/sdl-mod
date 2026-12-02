@@ -49,6 +49,7 @@ if g.store == nil then g.store = (shared and shared.store) or (function() local 
 if g.entitylib == nil then g.entitylib = (function() local ok, src = pcall(readfile, 'aetherv2/libraries/entity.lua') if not ok or type(src) ~= 'string' then return nil end local fn = loadstring(src, 'UraniumPatch_entity') if not fn then return nil end local ok2, lib = pcall(fn) return ok2 and lib or nil end)() end
 if g.run == nil then g.run = function(f) local ok, err = xpcall(f, (debug and debug.traceback) or tostring) if not ok then warn('[UraniumPatch] skipped: ' .. tostring(err)) end end end
 if g.bedwars == nil then local bw = {} local Knit = (function() local ok, k = pcall(function() return require(rs['rbxts_include']['node_modules']['@easy-games'].knit.src).KnitClient end) return ok and k or nil end)() local C = Knit and Knit.Controllers or {} bw.SwordController = C.SwordController bw.BlockPlacementController = C.BlockPlacementController bw.BlockCpsController = C.BlockCpsController bw.KeybindLoadController = C.KeybindLoadController bw.ItemMeta = (function() local ok, m = pcall(function() return require(rs.TS.item['item-meta']) end) return (ok and m and m.items) or nil end)() bw.SharedConstants = (function() local ok, m = pcall(function() return require(rs.TS['shared-constants']) end) return (ok and m) or {} end)() bw.AppController = (function() local ok, fw = pcall(function() return require(rs['rbxts_include']['node_modules']['@flamework'].core.out).Flamework end) if not ok or type(fw.resolveDependency) ~= 'function' then return nil end local ok2, c = pcall(fw.resolveDependency, '@easy-games/game-core:client/controllers/app-controller@AppController') return (ok2 and c) or nil end)() bw.UILayers = (function() local ok, m = pcall(function() return require(rs['rbxts_include']['node_modules']['@easy-games']['game-core'].out) end) return (ok and m and m.UILayers) or nil end)() g.bedwars = bw end
+bedwars = g.bedwars or bedwars
 task.spawn(function() pcall(function() g.vape:Remove('AutoClicker') end) end)
 task.wait(2)
 run(function()
@@ -209,9 +210,16 @@ run(function()
 	end
 
 	local function isAttack(input)
-		local keybinds = bedwars.KeybindLoadController and bedwars.KeybindLoadController:getKeybinds()
-		local keyboard = keybinds and keybinds.keyboard and keybinds.keyboard.controlActions.Attack or Enum.UserInputType.MouseButton1
-		local gamepad = keybinds and keybinds.gamepad and keybinds.gamepad.controlActions.Attack or Enum.KeyCode.ButtonR2
+		local keybinds
+		local keyController = bedwars and bedwars.KeybindLoadController
+		if keyController and type(keyController.getKeybinds) == 'function' then
+			local ok, result = pcall(keyController.getKeybinds, keyController)
+			if ok and type(result) == 'table' then keybinds = result end
+		end
+		local keyboardControls = keybinds and keybinds.keyboard and keybinds.keyboard.controlActions
+		local gamepadControls = keybinds and keybinds.gamepad and keybinds.gamepad.controlActions
+		local keyboard = keyboardControls and keyboardControls.Attack or Enum.UserInputType.MouseButton1
+		local gamepad = gamepadControls and gamepadControls.Attack or Enum.KeyCode.ButtonR2
 		return input.UserInputType == keyboard or input.KeyCode == keyboard or input.KeyCode == gamepad
 	end
 
@@ -482,9 +490,16 @@ run(function()
 	end
 
 	local function isAttack(input)
-		local keybinds = bedwars.KeybindLoadController and bedwars.KeybindLoadController:getKeybinds()
-		local keyboard = keybinds and keybinds.keyboard and keybinds.keyboard.controlActions.Attack or Enum.UserInputType.MouseButton1
-		local gamepad = keybinds and keybinds.gamepad and keybinds.gamepad.controlActions.Attack or Enum.KeyCode.ButtonR2
+		local keybinds
+		local keyController = bedwars and bedwars.KeybindLoadController
+		if keyController and type(keyController.getKeybinds) == 'function' then
+			local ok, result = pcall(keyController.getKeybinds, keyController)
+			if ok and type(result) == 'table' then keybinds = result end
+		end
+		local keyboardControls = keybinds and keybinds.keyboard and keybinds.keyboard.controlActions
+		local gamepadControls = keybinds and keybinds.gamepad and keybinds.gamepad.controlActions
+		local keyboard = keyboardControls and keyboardControls.Attack or Enum.UserInputType.MouseButton1
+		local gamepad = gamepadControls and gamepadControls.Attack or Enum.KeyCode.ButtonR2
 		return input.UserInputType == keyboard or input.KeyCode == keyboard or input.KeyCode == gamepad
 	end
 
@@ -835,7 +850,11 @@ local function mod() local v = shared.vape return v and v.Modules and v.Modules.
 local function menuOpen() local bw = g.bedwars if not bw or not bw.AppController then return false end local ok, o = pcall(function() return bw.AppController:isLayerOpen(bw.UILayers.MAIN) end) return ok and o end
 local function isAttack(input)
 local bw = g.bedwars
-local kb = bw and bw.KeybindLoadController and bw.KeybindLoadController:getKeybinds()
+local kb
+if bw and bw.KeybindLoadController and type(bw.KeybindLoadController.getKeybinds) == 'function' then
+	local ok, result = pcall(bw.KeybindLoadController.getKeybinds, bw.KeybindLoadController)
+	if ok and type(result) == 'table' then kb = result end
+end
 local a = kb and kb.keyboard and kb.keyboard.controlActions and kb.keyboard.controlActions.Attack or Enum.UserInputType.MouseButton1
 return input.UserInputType == a or input.KeyCode == a
 end
