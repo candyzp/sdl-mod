@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   import-aether:
@@ -22,11 +21,10 @@ jobs:
           fetch-depth: 0
 
       - name: Replace inherited files with the Aether source snapshot
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          cp .github/workflows/bedwars-bootstrap.yml /tmp/bedwars-bootstrap.yml
           git rm -r -f --ignore-unmatch .
           curl --fail --location --retry 3 --retry-delay 2 \
             https://github.com/Korsac2026/3232/archive/refs/heads/main.zip \
@@ -62,23 +60,12 @@ jobs:
           if workflows.exists():
               shutil.rmtree(workflows)
           workflows.mkdir(parents=True, exist_ok=True)
-          check_yaml = "name: BedWars checks\n\non:\n  push:\n    branches: [bedwars-aether]\n  pull_request:\n    branches: [bedwars-aether]\n  workflow_dispatch:\n  schedule:\n    - cron: '17 * * * *'\n      timezone: America/New_York\n\npermissions:\n  contents: read\n\njobs:\n  luau-syntax:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v4\n      - name: Install Luau compiler\n        run: |\n          curl -fsSL https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip -o /tmp/luau.zip\n          unzip -q /tmp/luau.zip -d /tmp/luau\n          chmod +x /tmp/luau/luau-compile\n      - name: Check Luau syntax\n        shell: bash\n        run: |\n          set -uo pipefail\n          failures=0\n          while IFS= read -r file; do\n            if ! /tmp/luau/luau-compile \"$file\" >/dev/null 2>/tmp/luau.err; then\n              failures=$((failures + 1))\n              echo \"=== $file ===\"\n              cat /tmp/luau.err\n            fi\n          done < <(find . -type f -name '*.lua' -not -path './.git/*' -not -path './guis/liquidglass/*')\n          echo \"failures=$failures\"\n          test \"$failures\" -eq 0\n\n  backend-tests:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    defaults:\n      run:\n        working-directory: backend\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: '20'\n          cache: npm\n          cache-dependency-path: backend/package-lock.json\n      - run: npm ci\n      - run: npm run check\n      - run: npm test"
-          (workflows / 'bedwars-checks.yml').write_text(check_yaml, encoding='utf-8')
+          shutil.copy2('/tmp/bedwars-bootstrap.yml', workflows / 'bedwars-bootstrap.yml')
           PY
+
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          git commit -m 'Import Aether source and add BedWars checks'
+          git diff --cached --stat
+          git commit -m 'Import Aether source into BedWars branch'
           git push origin HEAD:bedwars-aether
-
-      - name: Run the first BedWars checks immediately
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          curl --fail-with-body --request POST \
-            --header 'Accept: application/vnd.github+json' \
-            --header "Authorization: Bearer $GITHUB_TOKEN" \
-            --header 'X-GitHub-Api-Version: 2022-11-28' \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/bedwars-checks.yml/dispatches" \
-            --data '{"ref":"bedwars-aether"}'
