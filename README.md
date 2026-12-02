@@ -3,7 +3,7 @@
 
 # AetherV2
 
-Public AetherV2 loads from GitHub. Premium modules are optional and key-gated through Discord plus the premium source proxy.
+Public AetherV2 loads from GitHub without a loader key. The public loader does not prompt for or validate a key.
 
 ## Running AetherV2
 
@@ -12,17 +12,6 @@ Public loader:
 ```lua
 loadstring(game:HttpGet('https://raw.githubusercontent.com/candyzp/sdl-mod/bedwars-aether/init.lua', true), 'init.lua')()
 ```
-
-Optional premium key (unlocks private `AetherV2Premium` modules only):
-
-```lua
-loadstring(game:HttpGet('https://raw.githubusercontent.com/candyzp/sdl-mod/bedwars-aether/init.lua', true), 'init.lua')({
-	Closet = false,
-	premiumKey = "KEY_HERE"
-})
-```
-
-A raw premium key is shown once in Discord. It binds to the first verified Roblox username/UserId. Lost keys must be rotated. Revoke, expire, or rotate invalidates premium sessions; public AetherV2 keeps working.
 
 ## Interface
 
