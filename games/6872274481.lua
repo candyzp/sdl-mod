@@ -618,15 +618,20 @@ getgenv().getHotbar = getHotbar
 local function hotbarSwitch(slot)
 	local inventory = store.inventory or {}
 	if slot ~= nil and inventory.hotbarSlot ~= slot then
+		local changed = false
+		local connection = vapeEvents.InventoryChanged.Event:Connect(function()
+			changed = true
+		end)
 		bedwars.Store:dispatch({
 			type = 'InventorySelectHotbarSlot',
 			slot = slot
 		})
-
-		-- An unrelated inventory update is not proof that the requested slot was selected.
+		
+		
 		local deadline = tick() + 0.6
-		repeat task.wait() until (store.inventory and store.inventory.hotbarSlot == slot) or tick() >= deadline
-		return store.inventory and store.inventory.hotbarSlot == slot or false
+		repeat task.wait() until changed or (store.inventory and store.inventory.hotbarSlot == slot) or tick() >= deadline
+		connection:Disconnect()
+		return changed or (store.inventory and store.inventory.hotbarSlot == slot) or false
 	end
 	return inventory.hotbarSlot == slot
 end
@@ -5749,7 +5754,7 @@ run(function()
     local SwingRange
     local AttackRange
     local SwingTime
-	local UseWeaponTiming
+	local Sync
 	local HitRegCalculator
 	local hitRegLastUpdate
 	local hitRegAttackCooldown
@@ -5757,8 +5762,6 @@ run(function()
 	local hitRegUpdateInterval
 	local hitRegWeapon
 	local hitRegPing
-	local hitRegSwingTime
-	local hitRegWeaponTiming
 	local hitRegFury
 	local furyAttribute
 	local furyBalance
@@ -5789,15 +5792,14 @@ run(function()
 	local AttackRemote
 	local lastRemoteRefresh = 0
 	local function refreshAttackRemote()
-		lastRemoteRefresh = tick()
 		local ok, remote = pcall(function()
 			return bedwars.Client:Get(remotes.AttackEntity).instance
 		end)
 		if ok and remote and type(remote.FireServer) == 'function' then
 			AttackRemote = remote
+			lastRemoteRefresh = tick()
 			return true
 		end
-		AttackRemote = nil
 		return false
 	end
 	task.spawn(refreshAttackRemote)
@@ -5969,9 +5971,7 @@ run(function()
 		return furyBalance and furyBalance.FURY_POTION_ATTACK_SPEED_MULTIPLIER or 1
 	end
 	local function calculateAttackDelay(meta)
-		local customDelay = tonumber(SwingTime.Value)
-		local weaponDelay = meta.sword and tonumber(meta.sword.attackSpeed)
-		local base = UseWeaponTiming.Enabled and (weaponDelay or customDelay or 0.11) or (customDelay or weaponDelay or 0.11)
+		local base = Sync.Enabled and SwingTime.Value or ((meta.sword and meta.sword.attackSpeed) or 0.292)
 		local fury = hasFuryPotion()
 		if fury then base *= getFuryMultiplier() end
 		if HitRegCalculator.Enabled then
@@ -6063,10 +6063,8 @@ run(function()
                             local weapon = sword.tool.Name
                             local fury = hasFuryPotion()
                             if weapon ~= hitRegWeapon or fury ~= hitRegFury or not hitRegPing or math.abs(ping - hitRegPing) >= 0.005
-                                or hitRegSwingTime ~= SwingTime.Value or hitRegWeaponTiming ~= UseWeaponTiming.Enabled
                                 or not hitRegLastUpdate or tick() - hitRegLastUpdate >= 1 then
-                                hitRegLastUpdate, hitRegWeapon, hitRegPing, hitRegFury, hitRegSwingTime, hitRegWeaponTiming =
-                                    tick(), weapon, ping, fury, SwingTime.Value, UseWeaponTiming.Enabled
+                                hitRegLastUpdate, hitRegWeapon, hitRegPing, hitRegFury = tick(), weapon, ping, fury
 								hitRegAttackCooldown, hitRegFury = calculateAttackDelay(meta)
 								hitRegAnimationTime = hitRegAttackCooldown
                                 hitRegUpdateInterval = math.clamp(math.min(hitRegAttackCooldown / 4, 1 / 30), 1 / 60, 0.1)
@@ -6169,11 +6167,7 @@ run(function()
                                     switchIndex += 1
 									local dir = CFrame.lookAt(selfpos, actualRoot.Position).LookVector
 									local pos = selfpos + dir * math.max(delta.Magnitude - 14.399, 0)
-									local remoteNow = tick()
-									if (not AttackRemote and remoteNow - lastRemoteRefresh >= 2)
-										or (AttackRemote and remoteNow - lastRemoteRefresh >= 15) then
-										refreshAttackRemote()
-									end
+									if not AttackRemote or tick() - lastRemoteRefresh > 15 then refreshAttackRemote() end
 									if not AttackRemote then continue end
 									local sent = pcall(AttackRemote.FireServer, AttackRemote, {
 										weapon = sword.tool,
@@ -6188,13 +6182,14 @@ run(function()
 											selfPosition = {value = pos}
 										}
 									})
-									swingCooldown = tick()
 									if sent then
 										bedwars.SwordController.lastAttack = workspace:GetServerTimeNow()
 										store.attackReach = (delta.Magnitude * 100) // 1 / 100
+										swingCooldown = tick()
 										store.attackReachUpdate = tick() + 1
 									else
-										AttackRemote = nil
+										
+										
 										refreshAttackRemote()
 									end
                                     end
@@ -6288,22 +6283,20 @@ run(function()
         Name = 'Swing time',
         Min = 0,
         Max = 2,
-		Decimal = 1000,
+	Decimal = 1000,
 		Default = 0.11,
-		Suffix = 'seconds',
-		Tooltip = 'Custom attack interval in seconds; 0 uses the minimum 0.05-second interval'
+		Suffix = 'seconds'
 	})
-	UseWeaponTiming = Killaura:CreateToggle({
-		Name = 'Use weapon timing',
-		Darker = true,
-		Tooltip = 'Uses the weapon default attack interval instead of the custom Swing Time value'
-	})
+	Sync = Killaura:CreateToggle({
+		Name = 'Sync with hitreg',
+	Darker = true,
+		Tooltip = 'Syncs ur hitreg with the swing time'
+    })
     HitRegCalculator = Killaura:CreateToggle({
         Name = 'HitReg calculator',
         Tooltip = 'Calculates an attack cooldown from weapon speed and ping',
         Function = function()
             hitRegLastUpdate, hitRegWeapon, hitRegPing, hitRegFury = nil, nil, nil, nil
-            hitRegSwingTime, hitRegWeaponTiming = nil, nil
             hitRegAttackCooldown, hitRegAnimationTime, hitRegUpdateInterval = nil, nil, nil
         end
     })
@@ -19718,7 +19711,6 @@ run(function()
 	rayCheck.RespectCanCollide = true
 	rayCheck.FilterType = Enum.RaycastFilterType.Include
 	local mapFilter = {}
-	local lastFailureWarn = 0
 
 	local function restoreTool(oldHand)
 		if not oldHand or not oldHand.tool or not oldHand.tool.Parent then return end
@@ -19761,13 +19753,7 @@ run(function()
 		local oldHand = store.hand
 		local hotbar = getHotbar(item.tool)
 		switchItem(item.tool, 0.1)
-		if Legit.Enabled and hotbar ~= nil then
-			local selected = hotbarSwitch(hotbar)
-			if not selected or not store.inventory or store.inventory.hotbarSlot ~= hotbar then
-				restoreTool(oldHand)
-				return false
-			end
-		end
+		if Legit.Enabled and hotbar then hotbarSwitch(hotbar) end
 		task.wait(0.03)
 
 		local position = root.Position
@@ -19802,16 +19788,7 @@ run(function()
 		end)
 
 		if not sent or result == false then
-			pcall(function()
-				if localProjectile and localProjectile.Parent then
-					localProjectile:Destroy()
-				end
-			end)
-			restoreTool(oldHand)
-			if tick() - lastFailureWarn >= 2 then
-				lastFailureWarn = tick()
-				warn('[AutoPearl] ProjectileFire failed: ' .. (sent and 'server returned false' or tostring(result)))
-			end
+			if Back.Enabled then restoreTool(oldHand) end
 			return false
 		end
 
