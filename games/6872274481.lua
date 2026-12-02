@@ -6012,8 +6012,12 @@ run(function()
                 
                 local singleTarget, switchIndex = nil, 0
                 local targetRefreshAt, cachedTargets = 0, {}
+                local attacked, inrange, hittable = {}, {}, {}
                 repeat
-                    local attacked, sword, meta = {}, getAttackData()
+                    table.clear(attacked)
+                    table.clear(inrange)
+                    table.clear(hittable)
+                    local sword, meta = getAttackData()
                     Attacking = false
                     store.KillauraTarget = nil
                     if sword then
@@ -6057,7 +6061,6 @@ run(function()
                             
                             
                             
-                            local inrange, hittable = {}, {}
 							for _, v in plrs do
 								if not v.RootPart or not v.RootPart.Parent then continue end
 								local delta = (v.RootPart.Position - selfpos)
@@ -19659,167 +19662,222 @@ run(function()
 end)
 
 run(function()
-	local AutoTriton
+	local AutoPearl
 	local Legit
 	local Back
 	local BackDelay
+	local LandCheck
+	local Check
 	local Limit
 
 	local rayCheck = RaycastParams.new()
 	rayCheck.RespectCanCollide = true
 	rayCheck.FilterType = Enum.RaycastFilterType.Include
-	local projectileRemote = {InvokeServer = function(self, ...) end}
-	task.spawn(function()
-		projectileRemote = bedwars.Handler:Get('ProjectileFire').Remote.instance
-	end)
+	local mapFilter = {}
 
-	local function firePearl(pos, spot, item)
-		local hotbar, old = getHotbar(item.tool), store.hand
-
-		switchItem(item.tool)
-		if Legit.Enabled and hotbar then
-			hotbarSwitch(hotbar)
-		end
-
-		local meta = bedwars.ProjectileMeta.harpoon_projectile
-		local calc = prediction.SolveTrajectory(pos, meta.launchVelocity, meta.gravitationalAcceleration, spot, Vector3.zero, workspace.Gravity, 0, 0)
-		local landed = false
-
-		if calc then
-			local dir = CFrame.lookAt(pos, calc).LookVector * meta.launchVelocity
-			local projectile = bedwars.ProjectileController:createLocalProjectile(meta, 'harpoon_projectile', 'harpoon_projectile', pos, nil, dir, {drawDurationSeconds = 1})
-			local res = projectileRemote:InvokeServer(
-				item.tool,
-				'harpoon_projectile',
-				'harpoon_projectile',
-				pos,
-				pos,
-				dir,
-				httpService:GenerateGUID(true),
-				{
-					drawDurationSeconds = 1,
-					shotId = httpService:GenerateGUID(false)
-				},
-				workspace:GetServerTimeNow() - 0.045
-			)
-			task.spawn(function()
-				local timeout = tick() + 10
-				repeat
-					task.wait()
-				until not AutoTriton.Enabled or not projectile or not projectile.Parent or tick() >= timeout
-				landed = true
-			end)
-			if res then
-				pcall(function()
-					res.Parent = replicatedStorage
-				end)
-			end
-		else
-			landed = true
-		end
-
-		repeat
-			task.wait()
-		until landed or not AutoTriton.Enabled
-		if Back.Enabled and old and old.tool then
-			task.wait(BackDelay:GetRandomValue())
-			switchItem(old.tool)
-			if Legit.Enabled and getHotbar(old.tool) then
-				hotbarSwitch(getHotbar(old.tool))
-			end
+	local function restoreTool(oldHand)
+		if not oldHand or not oldHand.tool or not oldHand.tool.Parent then return end
+		switchItem(oldHand.tool)
+		if Legit.Enabled then
+			local oldSlot = getHotbar(oldHand.tool)
+			if oldSlot then hotbarSwitch(oldSlot) end
 		end
 	end
 
+	local function firePearl(root, spot, item)
+		if not root or not item or not item.tool or not item.tool.Parent then return false end
+
+		local meta = bedwars.ProjectileMeta and bedwars.ProjectileMeta.telepearl
+		if not meta then return false end
+
+		-- Resolve the current BedWars remote at use time. The old asynchronous
+		-- placeholder could silently swallow the first launch request.
+		local remoteOK, remote = pcall(function()
+			return bedwars.Client:Get(remotes.FireProjectile).instance
+		end)
+		if not remoteOK or not remote or type(remote.InvokeServer) ~= 'function' then
+			return false
+		end
+
+		local trajectoryOK, calc = pcall(function()
+			return prediction.SolveTrajectory(
+				root.Position,
+				meta.launchVelocity,
+				meta.gravitationalAcceleration,
+				spot,
+				Vector3.zero,
+				workspace.Gravity,
+				0,
+				0
+			)
+		end)
+		if not trajectoryOK or not calc then return false end
+
+		local oldHand = store.hand
+		local hotbar = getHotbar(item.tool)
+		switchItem(item.tool, 0.1)
+		if Legit.Enabled and hotbar then hotbarSwitch(hotbar) end
+		task.wait(0.03)
+
+		local position = root.Position
+		local direction = CFrame.lookAt(position, calc).LookVector * meta.launchVelocity
+		local id = httpService:GenerateGUID(true)
+		local draw = {drawDurationSeconds = 1, shotId = httpService:GenerateGUID(false)}
+		local localProjectile
+		pcall(function()
+			localProjectile = bedwars.ProjectileController:createLocalProjectile(
+				meta,
+				'telepearl',
+				'telepearl',
+				position,
+				id,
+				direction,
+				draw
+			)
+		end)
+
+		local sent, result = pcall(function()
+			return remote:InvokeServer(
+				item.tool,
+				'telepearl',
+				'telepearl',
+				position,
+				position,
+				direction,
+				id,
+				draw,
+				workspace:GetServerTimeNow() - 0.045
+			)
+		end)
+
+		if not sent or result == false then
+			if Back.Enabled then restoreTool(oldHand) end
+			return false
+		end
+
+		if Back.Enabled then
+			if LandCheck.Enabled and localProjectile then
+				local deadline = tick() + 10
+				repeat
+					task.wait()
+				until not AutoPearl.Enabled or not localProjectile.Parent or tick() >= deadline
+			end
+			task.wait(BackDelay:GetRandomValue())
+			restoreTool(oldHand)
+		end
+
+		return true
+	end
+
 	local function findNearGround(origin)
-		for _, v in {Vector3.new(1, 0, 0), Vector3.new(0, 0, 1), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1)} do
-			for i = 1, 24 do
-				local ray = workspace:Raycast((origin.Position + (Vector3.yAxis * 3)) + (v * i), Vector3.new(0, -60, 0), rayCheck)
-				if ray then
-					return ray.Position
-				end
+		for _, direction in {
+			Vector3.new(1, 0, 0),
+			Vector3.new(0, 0, 1),
+			Vector3.new(-1, 0, 0),
+			Vector3.new(0, 0, -1)
+		} do
+			for distance = 1, 24 do
+				local ray = workspace:Raycast(
+					(origin.Position + Vector3.yAxis * 3) + direction * distance,
+					Vector3.new(0, -60, 0),
+					rayCheck
+				)
+				if ray then return ray.Position end
 			end
 		end
 		return nil
 	end
 
-	AutoTriton = kits:CreateModule({
-		Name = 'AutoTriton',
+	AutoPearl = kits:CreateModule({
+		Name = 'AutoPearl',
 		Function = function(callback)
-			if callback then
-			local check, lasty
+			if not callback then return end
+
+			local checkedThisFall, lastGroundCFrame = false, nil
 			local nextGroundCheck = 0
 			repeat
-				if entitylib.isAlive and (not Limit.Enabled or store.hand.tool and store.hand.tool.Name == 'telepearl') then
-					local root = entitylib.character.RootPart
-					local pearl = getItem('telepearl')
-					rayCheck.FilterDescendantsInstances = store.map and {store.map} or {}
-					rayCheck.CollisionGroup = root.CollisionGroup
+				if entitylib.isAlive then
+					local character = entitylib.character
+					local root = character and character.RootPart
+					local humanoid = character and character.Humanoid
+					local hand = store.hand
+					local holdingPearl = hand and hand.tool and hand.tool.Name == 'telepearl'
 
-					if entitylib.character.Humanoid.FloorMaterial ~= Enum.Material.Air then
-						lasty = root.CFrame
-					end
+					if root and humanoid then
+						local onGround = humanoid.FloorMaterial ~= Enum.Material.Air
+						if onGround then lastGroundCFrame = root.CFrame end
 
-					if pearl and root.Velocity.Y < -100 and not workspace:Raycast(root.Position, Vector3.new(0, -200, 0), rayCheck) then
-						if not check and tick() >= nextGroundCheck then
-							nextGroundCheck = tick() + 0.35
-							local ground = findNearGround(root.CFrame + Vector3.new(0, 40, 0)) or findNearGround(lasty and lasty + Vector3.new(0, 5, 0) or root.CFrame)
-							if ground and firePearl(root.Position, ground, pearl) then check = true end
+						local pearl = getItem('telepearl')
+						if store.map and mapFilter[1] ~= store.map then
+							mapFilter[1] = store.map
+							rayCheck.FilterDescendantsInstances = mapFilter
 						end
-					else
-						check = false
-						nextGroundCheck = 0
+
+						local falling = pearl and (not Limit.Enabled or holdingPearl)
+							and root.Velocity.Y < -100
+							and not workspace:Raycast(root.Position, Vector3.new(0, -200, 0), rayCheck)
+
+						if falling then
+							if (not Check.Enabled or not checkedThisFall) and tick() >= nextGroundCheck then
+								nextGroundCheck = tick() + 0.35
+								local origin = root.CFrame + Vector3.new(0, 40, 0)
+								local fallback = lastGroundCFrame and (lastGroundCFrame + Vector3.new(0, 5, 0)) or root.CFrame
+								local ground = findNearGround(origin) or findNearGround(fallback)
+								if ground and firePearl(root, ground, pearl) then
+									checkedThisFall = true
+								end
+							end
+						elseif onGround or not pearl then
+							checkedThisFall = false
+							nextGroundCheck = 0
+						end
 					end
 				else
-					check = false
+					checkedThisFall = false
 					nextGroundCheck = 0
 				end
 				task.wait(0.1)
 			until not AutoPearl.Enabled
-		end
-	end,
-	Tooltip = 'Automatically throws a pearl onto nearby ground after\nfalling a certain distance'
-    })
+		end,
+		Tooltip = 'Automatically throws a telepearl toward nearby safe ground while falling'
+	})
 
-    Legit = AutoPearl:CreateToggle({
-	Name = 'Legit Switch',
-	Tooltip = 'Visualizes the switching clientside',
-	Default = true
-    })
-    Back = AutoPearl:CreateToggle({
-	Name = 'Switch back',
-	Default = true,
-	Function = function(callback)
-		if BackDelay then
-			BackDelay.Object.Visible = callback
-		end
-		if LandCheck then
-			LandCheck.Object.Visible = callback
-		end
-	end,
-	Tooltip = 'Switches back to the last slot before pearl'
-    })
-    LandCheck = AutoPearl:CreateToggle({
-	Name = 'Only after landed',
-	Tooltip = 'Only switches back after your pearl landed',
-	Darker = true
-    })
-    Check = AutoPearl:CreateToggle({
-	Name = 'Pearl check',
-	Tooltip = 'Doesn\'t throw a pearl if you are already pearling',
-	Default = true
-    })
-    BackDelay = AutoPearl:CreateTwoSlider({
-	Name = 'Switch Back Delay',
-	Min = 0,
-	Max = 2,
-	DefaultMin = 0.1,
-	DefaultMax = 0.2,
-	Darker = true
-    })
-    Limit = AutoPearl:CreateToggle({
-	Name = 'Limit to item',
-	Tooltip = 'Only throws pearl when holding a pearl'
-    })
+	Legit = AutoPearl:CreateToggle({
+		Name = 'Legit Switch',
+		Tooltip = 'Visualizes the item switch clientside',
+		Default = true
+	})
+	Back = AutoPearl:CreateToggle({
+		Name = 'Switch back',
+		Default = true,
+		Function = function(callback)
+			if BackDelay then BackDelay.Object.Visible = callback end
+			if LandCheck then LandCheck.Object.Visible = callback end
+		end,
+		Tooltip = 'Switches back to the previous item after throwing'
+	})
+	LandCheck = AutoPearl:CreateToggle({
+		Name = 'Only after landed',
+		Tooltip = 'Waits for the local telepearl projectile to finish before switching back',
+		Darker = true
+	})
+	Check = AutoPearl:CreateToggle({
+		Name = 'Pearl check',
+		Tooltip = 'Prevents another throw during the same fall',
+		Default = true
+	})
+	BackDelay = AutoPearl:CreateTwoSlider({
+		Name = 'Switch Back Delay',
+		Min = 0,
+		Max = 2,
+		DefaultMin = 0.1,
+		DefaultMax = 0.2,
+		Darker = true
+	})
+	Limit = AutoPearl:CreateToggle({
+		Name = 'Limit to item',
+		Tooltip = 'Only throws when a telepearl is currently held'
+	})
 end)
 
 run(function()

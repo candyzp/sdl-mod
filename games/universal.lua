@@ -2437,6 +2437,8 @@ run(function()
     local Overlay = OverlapParams.new()
     Overlay.FilterType = Enum.RaycastFilterType.Include
     local Particles, Boxes, AttackDelay = {}, {}, tick()
+	local attacked = {}
+	local overlapFilter = table.create(1)
 	local customSwing = game.PlaceId == 132768098780837
 	local function getCustomSwingEvent()
 		local events = customSwing and replicatedStorage:FindFirstChild('GameEvents')
@@ -2480,8 +2482,8 @@ run(function()
 	Function = function(callback)
 		if callback then
 			repeat
+				table.clear(attacked)
 				local interest, tool = getAttackData()
-				local attacked = {}
 				if interest then
 					local plrs = entitylib.AllPosition({
 						Range = SwingRange.Value,
@@ -2525,7 +2527,8 @@ run(function()
 								customAttack(v, tool.Tool)
 								continue
 							end
-							Overlay.FilterDescendantsInstances = { v.Character }
+							overlapFilter[1] = v.Character
+							Overlay.FilterDescendantsInstances = overlapFilter
 							for _, part in
 								workspace:GetPartBoundsInBox(v.RootPart.CFrame, Vector3.new(4, 4, 4), Overlay)
 							do
