@@ -1,0 +1,72 @@
+name: Restore BedWars source
+
+on:
+  push:
+    branches:
+      - bedwars-aether
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore-source:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, 'Import Aether source into BedWars branch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout BedWars branch
+        uses: actions/checkout@v4
+        with:
+          ref: bedwars-aether
+          fetch-depth: 0
+
+      - name: Restore source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp .github/workflows/bedwars-bootstrap.yml /tmp/bedwars-bootstrap.yml
+          git rm -r -f --ignore-unmatch .
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://github.com/Korsac2026/3232/archive/refs/heads/main.zip \
+            --output /tmp/aether-source.zip
+          mkdir -p /tmp/aether-source
+          unzip -q /tmp/aether-source.zip -d /tmp/aether-source
+          source_dir="$(find /tmp/aether-source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          test -n "$source_dir"
+          cp -a "$source_dir"/. .
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          for path in Path('.').rglob('*'):
+              if not path.is_file():
+                  continue
+              try:
+                  text = path.read_text(encoding='utf-8')
+              except (UnicodeDecodeError, OSError):
+                  continue
+              updated = text.replace('Korsac2026/3232', 'candyzp/sdl-mod')
+              updated = updated.replace('candyzp/sdl-mod/main/', 'candyzp/sdl-mod/bedwars-aether/')
+              updated = updated.replace('repos/candyzp/sdl-mod/commits/main', 'repos/candyzp/sdl-mod/commits/bedwars-aether')
+              if path.name in {'init.lua', 'main.lua'}:
+                  updated = updated.replace("local REPO_OWNER = 'Korsac2026'", "local REPO_OWNER = 'candyzp'")
+                  updated = updated.replace("local REPO_NAME = '3232'", "local REPO_NAME = 'sdl-mod'")
+                  updated = updated.replace("local REPO_BRANCH = 'main'", "local REPO_BRANCH = 'bedwars-aether'")
+              if updated != text:
+                  path.write_text(updated, encoding='utf-8')
+
+          workflows = Path('.github/workflows')
+          if workflows.exists():
+              shutil.rmtree(workflows)
+          workflows.mkdir(parents=True, exist_ok=True)
+          shutil.copy2('/tmp/bedwars-bootstrap.yml', workflows / 'bedwars-bootstrap.yml')
+          PY
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --stat
+          git commit -m 'Import Aether source into BedWars branch'
+          git push origin HEAD:bedwars-aether
